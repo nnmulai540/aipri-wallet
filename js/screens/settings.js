@@ -96,6 +96,7 @@ export default async function settings() {
       h('span', {}, label, small ? h('small', {}, small) : null),
       h('input', { type: 'checkbox', checked: s[key], onchange: async (e) => { s = await setSettings({ [key]: e.target.checked }); } }));
 
+    const appVersion = await currentVersion();
     fill(root, 
       header({ title: 'せってい' }),
       h('section', { class: 'card' },
@@ -132,6 +133,13 @@ export default async function settings() {
           h('button', { class: 'btn outline block', onclick: doImport }, icon('upload'), 'バックアップを読み込む')),
         h('p', { style: 'font-size:13px;margin:12px 0 0;text-align:right' }, usage)),
       h('section', { class: 'card' },
+        h('h2', { class: 'sec-title', style: 'margin:0 0 6px' }, 'アプリの更新'),
+        h('p', { class: 'muted', style: 'font-size:13px;margin:0 0 12px;line-height:1.6' },
+          `いまのバージョン：${appVersion || 'ふめい'}。新しいバージョンがあれば入れて、開きなおすよ。登録したQRなどのデータは消えないよ。`),
+        h('div', { class: 'set-btns' },
+          h('button', { class: 'btn primary block', onclick: doUpdate }, icon('refresh'), '最新にする'),
+          h('button', { class: 'link-btn', style: 'font-size:13px', onclick: doHardReload }, 'うまくいかないとき：アプリ本体を読みなおす'))),
+      h('section', { class: 'card' },
         h('h2', { class: 'sec-title', style: 'margin:0 0 6px' }, '見出しフォント'),
         h('p', { class: 'muted', style: 'font-size:13px;margin:0 0 12px;line-height:1.6' },
           hasFont ? 'N-うたミン を使っているよ。' : 'N-うたミン（.otf）を取り込むと、見出しがかわいくなるよ。フォントはこの端末の中だけに保存されるよ。'),
@@ -140,4 +148,43 @@ export default async function settings() {
   }
   await draw();
   return root;
+}
+
+// ---- アプリの更新（ホーム画面に追加したアプリは、自分では更新されにくいため） ----
+// いま使っている版：サービスワーカーのキャッシュ名 shell-vNN から読む
+async function currentVersion() {
+  try { return (await caches.keys()).find((k) => k.startsWith('shell-'))?.slice(6) || ''; } catch { return ''; }
+}
+// sw.js を取りなおし、新しい版があれば入るのを待って開きなおす
+async function doUpdate() {
+  const reg = 'serviceWorker' in navigator && (await navigator.serviceWorker.getRegistration());
+  if (!reg) { location.reload(); return; }
+  const before = await currentVersion();
+  const found = await busy('たしかめ中…', async () => {
+    try { await reg.update(); } catch { return 'offline'; }
+    const sw = reg.installing || reg.waiting;
+    if (sw) {
+      // 新しい版は入るとすぐ切りかわる（sw.js の skipWaiting）。activated になるまで待つ
+      await new Promise((ok) => {
+        if (sw.state === 'activated') return ok();
+        sw.addEventListener('statechange', () => { if (sw.state === 'activated' || sw.state === 'redundant') ok(); });
+        setTimeout(ok, 20000); // 電波が弱くて止まったときも、くるくるが出たままにならないように
+      });
+      return 'new';
+    }
+    // 画面を開いたときにもう入っていた（まだ古い画面のまま）場合
+    return (await currentVersion()) !== before ? 'new' : 'same';
+  });
+  if (found === 'offline') toast('つながらなかったよ。電波のあるところでもう一度ためしてね');
+  else if (found === 'new') { toast('新しいバージョンにしたよ'); setTimeout(() => location.reload(), 600); }
+  else toast(`もう最新だよ（${before}）`);
+}
+// 最後の手段：アプリ本体のキャッシュとサービスワーカーを消して読みなおす（データ・フォント・公式リストは残る）
+async function doHardReload() {
+  if (!confirm('アプリ本体を読みなおす？（登録したデータは消えないよ）')) return;
+  try {
+    for (const k of await caches.keys()) if (k.startsWith('shell-')) await caches.delete(k);
+    for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister();
+  } catch { /* 消せなくても読みなおしはする */ }
+  location.reload();
 }

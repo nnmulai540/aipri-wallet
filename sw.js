@@ -1,6 +1,6 @@
 // オフラインでも即起動できるよう、アプリ本体を事前キャッシュする。
 // ファイルを変更したら VERSION を上げること（古いキャッシュが消えて更新される）。
-const VERSION = 'v16';
+const VERSION = 'v17';
 const SHELL = `shell-${VERSION}`;
 // 同梱フォント（合計 8MB 近い）は使ったときにだけ取り、本体とは別のキャッシュに置いて版を上げても消さない
 const FONTS = 'fonts-v2';
@@ -17,7 +17,8 @@ const FILES = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+  // cache: 'reload' で、ブラウザのHTTPキャッシュ（GitHub Pages は10分）に残った古いファイルをつかまないようにする
+  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {

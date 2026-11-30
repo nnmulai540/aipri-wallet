@@ -84,5 +84,12 @@ setTimeout(autoSync, 1500);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') autoSync(); });
 
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW 登録失敗', e));
+  // updateViaCache: 'none' … sw.js 自体はHTTPキャッシュを通さず毎回たしかめる
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch((e) => console.warn('SW 登録失敗', e));
+  // ホーム画面のアプリは開きっぱなしで再読み込みされにくいので、前に出てきたときにも新しい版があるか見ておく
+  // （ここでは入れるだけ。画面の切りかえはゲーム中に起きないよう、次に開いたときか「せってい」の更新ボタンで）
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState !== 'visible') return;
+    try { await (await navigator.serviceWorker.getRegistration())?.update(); } catch { /* オフラインなど */ }
+  });
 }
