@@ -1,21 +1,15 @@
-// ① ホーム：セーブ1/2・きょうのプレイリスト・種類別ボタン・登録(+)
-import { db, getPlaylist } from '../db.js';
-import { h, icon, go, thumb, nameClass } from '../ui.js';
+// ① ホーム：セーブ1/2・プレイリスト（コーデ／チャンス／フレンドの入り口）・種類別ボタン・登録(+)
+import { db, getPlaylists, PL_KINDS } from '../db.js';
+import { h, icon, go } from '../ui.js';
+import { PL_LABEL } from './playlist.js';
 
 export default async function home() {
-  const ids = await getPlaylist();
+  const pls = await getPlaylists();
   const items = new Map((await db.all('items')).map((it) => [it.id, it]));
-  const pl = ids.map((id) => items.get(id)).filter(Boolean);
+  const count = (k) => pls[k].filter((id) => items.has(id)).length;
   const saves = new Map((await db.all('saves')).map((x) => [x.slot, x]));
   // キャラ名だけを大きく出す。名前がまだ無いときだけ「セーブ1」などを出す
   const saveLabel = (n) => h('span', { class: 'name' }, saves.get(n)?.charName || `セーブ ${n}`);
-
-  const thumbs = pl.slice(0, 3).map((it, i) =>
-    h('a', { class: 'pl-thumb', href: `#/view?play=1&i=${i}` },
-      h('div', { class: 'img' }, thumb(it, i, { noImgText: false }), h('span', { class: 'num' }, i + 1)),
-      h('span', { class: 'name ' + nameClass(it) }, it.name || '（なまえなし）')));
-  thumbs.push(h('a', { class: 'pl-thumb add', href: '#/playlist' },
-    h('div', { class: 'img' }, icon('plus', 'width="28" height="28"')), h('span', { class: 'name', style: 'text-align:center' }, pl.length > 3 ? `ほか${pl.length - 3}こ` : 'ついか')));
 
   return h('div', { class: 'screen' },
     h('header', { class: 'hdr' },
@@ -27,13 +21,15 @@ export default async function home() {
       h('button', { class: 'save-btn s1', 'aria-label': 'セーブ 1', onclick: () => go('/save?slot=1') }, saveLabel(1)),
       h('button', { class: 'save-btn s2', 'aria-label': 'セーブ 2', onclick: () => go('/save?slot=2') }, saveLabel(2))),
 
+    // プレイリストは中身を出さず、3つの入り口だけ。名前を押すと中身の画面、▶ ですぐ表示
     h('section', { class: 'card' },
-      h('div', { class: 'pl-head' },
-        h('h2', { class: 'sec-title', style: 'margin:0' }, icon('music'), 'きょうのプレイリスト'),
-        h('a', { href: '#/playlist', style: 'font-size:15px' }, 'ぜんぶ見る')),
-      h('div', { class: 'pl-thumbs' }, thumbs),
-      h('button', { class: 'btn primary block', disabled: pl.length === 0, onclick: () => go('/view?play=1') },
-        icon('play'), pl.length ? 'はじめから表示する' : 'コーデをついかしてね')),
+      h('h2', { class: 'sec-title', style: 'margin:0 0 8px' }, icon('music'), 'プレイリスト'),
+      h('div', { class: 'pl-links' }, PL_KINDS.map((k) => {
+        const n = count(k);
+        return h('div', { class: 'pl-link' },
+          h('a', { href: `#/playlist?kind=${k}` }, h('span', { class: 'lbl' }, PL_LABEL[k]), h('span', { class: 'cnt' }, n ? `${n}こ` : 'からっぽ'), icon('next', 'width="20" height="20"')),
+          h('button', { class: 'play', 'aria-label': `${PL_LABEL[k]}のプレイリストを表示`, disabled: n === 0, onclick: () => go(`/view?play=1&kind=${k}`) }, icon('play')));
+      }))),
 
     h('div', { class: 'kind-btns' },
       h('button', { class: 'btn outline', onclick: () => go('/library?kind=coord') }, 'コーデ'),

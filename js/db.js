@@ -72,12 +72,29 @@ export async function setSettings(patch) {
   return s;
 }
 
-// ---- プレイリスト（items の id の並び） ----
-export async function getPlaylist() {
-  const ids = (await db.get('kv', 'playlist')) || [];
-  return ids;
+// ---- プレイリスト（種類ごとに items の id の並び。kv 'playlists' = { coord, chance, friend }） ----
+export const PL_KINDS = ['coord', 'chance', 'friend'];
+export async function getPlaylists() {
+  let pls = await db.get('kv', 'playlists');
+  if (!pls) {
+    // 前はコーデとチャンスがまざった1つのリスト（kv 'playlist'）だったので、種類ごとに分けて引きつぐ
+    const old = (await db.get('kv', 'playlist')) || [];
+    const kinds = new Map((await db.all('items')).map((it) => [it.id, it.kind]));
+    pls = Object.fromEntries(PL_KINDS.map((k) => [k, old.filter((id) => kinds.get(id) === k)]));
+    await db.put('kv', pls, 'playlists');
+  }
+  return Object.fromEntries(PL_KINDS.map((k) => [k, pls[k] || []]));
 }
-export const setPlaylist = (ids) => db.put('kv', ids, 'playlist');
+export const getPlaylist = async (kind) => (await getPlaylists())[kind];
+export async function setPlaylist(kind, ids) {
+  await db.put('kv', { ...(await getPlaylists()), [kind]: ids }, 'playlists');
+}
+// 消えたコーデを全部のプレイリストから外す
+export async function removeFromPlaylists(gone) {
+  const pls = await getPlaylists();
+  for (const k of PL_KINDS) pls[k] = pls[k].filter((id) => !gone.has(id));
+  await db.put('kv', pls, 'playlists');
+}
 
 // ---- 一度入力したフレンド名を覚えておく（登録時にリストから選べるように） ----
 export async function getFriendNames() {
@@ -97,7 +114,7 @@ export const setDeleted = (m) => db.put('kv', m, 'deleted');
 export async function deleteItem(id) {
   await db.del('items', id);
   await setDeleted({ ...(await getDeleted()), [id]: Date.now() });
-  await setPlaylist((await getPlaylist()).filter((x) => x !== id));
+  await removeFromPlaylists(new Set([id]));
 }
 
 // ---- 保存領域を消されにくくする（iOS のストレージ整理対策） ----
@@ -129,7 +146,7 @@ export async function exportBackup() {
     app: 'aipri-wallet', format: 1, exportedAt: new Date().toISOString(),
     items,
     saves: await db.all('saves'),
-    playlist: await getPlaylist(),
+    playlists: await getPlaylists(),
     friendNames: await getFriendNames(),
     settings: await getSettings(),
   };
@@ -149,8 +166,12 @@ export async function importBackup(data) {
     const cur = await db.get('saves', s.slot);
     if (!cur || (s.updatedAt || 0) > (cur.updatedAt || 0)) await db.put('saves', s);
   }
-  // プレイリストは今のものが空のときだけ取り込む（今日の並びを壊さないため）
-  if ((await getPlaylist()).length === 0 && Array.isArray(data.playlist)) await setPlaylist(data.playlist);
+  // プレイリストは今のものが空のときだけ取り込む（今日の並びを壊さないため）。古いバックアップの1つのリストは種類で分ける
+  const kinds = new Map((await db.all('items')).map((it) => [it.id, it.kind]));
+  for (const k of PL_KINDS) {
+    const src = data.playlists?.[k] ?? (Array.isArray(data.playlist) ? data.playlist.filter((id) => kinds.get(id) === k) : null);
+    if ((await getPlaylist(k)).length === 0 && Array.isArray(src)) await setPlaylist(k, src);
+  }
   for (const n of [...(data.friendNames || [])].reverse()) await rememberFriendName(n);
   return { added, updated };
 }

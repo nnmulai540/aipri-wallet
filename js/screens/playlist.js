@@ -1,15 +1,17 @@
-// ⑫ プレイリスト：ぜんぶの並びを見る。名前を押すとそこからQR表示・並べかえ（≡をドラッグ）・外す（×）・コーデをついか（ふだんはたたむ）
-import { db, getPlaylist, setPlaylist } from '../db.js';
+// ⑫ プレイリスト：コーデ／チャンスコード／フレンドコードの3つ（上のタブで切りかえ）。
+//   名前を押すとそこからQR表示・並べかえ（≡をドラッグ）・外す（×）・ついか（ふだんはたたむ）
+import { db, getPlaylist, setPlaylist, PL_KINDS } from '../db.js';
 import { partLabel } from '../qr.js';
-import { h, fill, icon, go, header, thumb, nameClass, toast } from '../ui.js';
+import { h, fill, icon, go, header, thumb, nameClass, toast, KIND } from '../ui.js';
+
+export const PL_LABEL = { coord: 'コーデ', chance: 'チャンスコード', friend: 'フレンドコード' };
 
 export default async function playlist(ctx) {
-  // プレイリストに入れるのはコーデとチャンスコードだけ（フレンドは入れない）
-  const items = (await db.all('items')).filter((it) => it.kind === 'coord' || it.kind === 'chance').sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const kind = PL_KINDS.includes(ctx.query.kind) ? ctx.query.kind : 'coord';
+  const items = (await db.all('items')).filter((it) => it.kind === kind).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
   const map = new Map(items.map((it) => [it.id, it]));
-  let ids = (await getPlaylist()).filter((id) => map.has(id));
+  let ids = (await getPlaylist(kind)).filter((id) => map.has(id));
   let q = '';
-  let addKind = 'coord'; // ついかの一覧：coord / chance をきりかえて出す
   let addOpen = ids.length === 0; // 空っぽのときは最初から開いておく
   let undoTimer = null;
   const root = h('div', { class: 'screen' });
@@ -18,12 +20,15 @@ export default async function playlist(ctx) {
   const addSec = h('div', { class: 'add-sec' });
   const undoBar = h('div', { class: 'undo-bar', role: 'status' });
 
-  const commit = async () => { await setPlaylist(ids); };
+  const commit = async () => { await setPlaylist(kind, ids); };
+  const label = PL_LABEL[kind];
+  // フレンドはフレンドの名前で出す
+  const nameOf = (it) => (kind === 'friend' ? it.friendName || it.name : it.name) || '（なまえなし）';
   const parts = (it) => (it.qrs || []).map((x) => (it.qrs.length === 1 && x.part === 'full' ? 'フルコーデ' : partLabel(x.part))).join(' / ');
 
   function drawRows() {
     if (!ids.length) {
-      rowsBox.replaceChildren(h('div', { class: 'card empty' }, 'まだ空っぽだよ。下からコーデをついかしてね'));
+      rowsBox.replaceChildren(h('div', { class: 'card empty' }, `まだ空っぽだよ。下から${label}をついかしてね`));
       return;
     }
     rowsBox.replaceChildren(...ids.map((id, i) => {
@@ -32,11 +37,11 @@ export default async function playlist(ctx) {
       const row = h('div', { class: 'pl-row', 'data-id': id },
         h('span', { class: 'n' }, i + 1),
         // サムネと名前のところを押すと、このコーデからQR表示（そのあとは続きを順番に）
-        h('button', { class: 'open', 'aria-label': `${it.name || ''} のQRを表示`, onclick: () => go(`/view?play=1&i=${i}`) },
+        h('button', { class: 'open', 'aria-label': `${nameOf(it)} のQRを表示`, onclick: () => go(`/view?play=1&kind=${kind}&i=${i}`) },
           thumb(it, i, { noImgText: false }),
           h('div', { class: 'body' },
-            h('div', { class: 'name ' + nameClass(it) }, it.name || '（なまえなし）'),
-            h('div', { class: 'meta' }, it.kind === 'chance' ? 'チャンスコード' : parts(it)))),
+            h('div', { class: 'name ' + (kind === 'friend' ? 'free-font' : nameClass(it)) }, nameOf(it)),
+            h('div', { class: 'meta' }, kind === 'chance' ? 'チャンスコード' : kind === 'friend' ? it.coordName || 'フレンドコード' : parts(it)))),
         h('button', { class: 'x', 'aria-label': 'はずす', onclick: () => remove(id) }, icon('close')),
         grip);
       dragSort(grip, row);
@@ -49,7 +54,7 @@ export default async function playlist(ctx) {
     const at = ids.indexOf(id);
     ids = ids.filter((x) => x !== id);
     await commit(); drawRows(); drawAdd();
-    const name = map.get(id)?.name || '（なまえなし）';
+    const name = map.has(id) ? nameOf(map.get(id)) : '（なまえなし）';
     fill(undoBar, h('span', {}, `「${name}」をはずしたよ`),
       h('button', { class: 'chip', onclick: async () => {
         if (!ids.includes(id)) ids.splice(Math.min(at, ids.length), 0, id);
@@ -93,26 +98,24 @@ export default async function playlist(ctx) {
   }
 
   function drawAdd() {
-    const list = items.filter((it) => it.kind === addKind && (!q || (it.name || '').includes(q)));
+    const list = items.filter((it) => !q || [it.name, it.friendName, it.coordName].some((s) => (s || '').includes(q)));
     addBox.replaceChildren(...(list.length ? list : []).map((it, i) => {
       const added = ids.includes(it.id);
       const t = thumb(it, i, { noImgText: false });
       t.append(added
         ? h('span', { class: 'added' }, 'ついか済み')
-        : h('button', { class: 'plus', 'aria-label': `${it.name || ''} をついか`, onclick: async () => { ids.push(it.id); await commit(); drawRows(); drawAdd(); } }, icon('plus')));
-      return h('div', { class: 'add-card' + (added ? ' is-added' : '') }, t, h('span', { class: 'name ' + nameClass(it) }, it.name || '（なまえなし）'));
+        : h('button', { class: 'plus', 'aria-label': `${nameOf(it)} をついか`, onclick: async () => { ids.push(it.id); await commit(); drawRows(); drawAdd(); } }, icon('plus')));
+      return h('div', { class: 'add-card' + (added ? ' is-added' : '') }, t, h('span', { class: 'name ' + (kind === 'friend' ? 'free-font' : nameClass(it)) }, nameOf(it)));
     }));
-    if (!list.length) addBox.replaceChildren(h('div', { class: 'empty', style: 'grid-column:1/-1' }, items.some((it) => it.kind === addKind) ? 'みつからなかったよ' : 'まだ登録がないよ'));
+    if (!list.length) addBox.replaceChildren(h('div', { class: 'empty', style: 'grid-column:1/-1' }, items.length ? 'みつからなかったよ' : 'まだ登録がないよ'));
   }
 
-  // 「コーデをついか」はふだんたたんでおき、押したときだけ検索と一覧を出す
+  // 「〇〇をついか」はふだんたたんでおき、押したときだけ検索と一覧を出す
   function drawAddSec() {
     fill(addSec,
       h('button', { class: 'add-toggle', 'aria-expanded': String(addOpen), onclick: () => { addOpen = !addOpen; drawAddSec(); } },
-        icon(addOpen ? 'close' : 'plus'), addOpen ? 'ついかをとじる' : 'コーデをついか'),
+        icon(addOpen ? 'close' : 'plus'), addOpen ? 'ついかをとじる' : `${label}をついか`),
       addOpen ? [
-        h('div', { class: 'seg' }, [['coord', 'コーデ'], ['chance', 'チャンスコード']].map(([k, l]) =>
-          h('button', { class: addKind === k ? 'on' : '', 'aria-pressed': String(addKind === k), onclick: () => { addKind = k; drawAddSec(); drawAdd(); } }, l))),
         h('div', { class: 'search' }, icon('search'), h('input', { type: 'search', placeholder: 'なまえでさがす', 'aria-label': 'なまえでさがす', value: q, oninput: (e) => { q = e.target.value.trim(); drawAdd(); } })),
         addBox,
       ] : null);
@@ -130,11 +133,14 @@ export default async function playlist(ctx) {
         ids = []; await commit(); drawRows(); drawAdd();
       } }, 'ぜんぶ外す')],
     }),
+    // 種類の切りかえ。履歴を積まないよう replace で移る（もどるでホームに帰れるように）
+    h('div', { class: 'seg pl-kinds' }, PL_KINDS.map((k) =>
+      h('button', { class: k === kind ? 'on' : '', 'aria-pressed': String(k === kind), onclick: () => k !== kind && location.replace(`#/playlist?kind=${k}`) }, KIND[k]))),
     rowsBox,
     addSec,
     undoBar,
     h('div', { class: 'sticky-bottom' },
-      h('button', { class: 'btn primary block', onclick: () => (ids.length ? go('/view?play=1') : toast('コーデをついかしてね')) }, icon('play'), 'はじめから表示する')),
+      h('button', { class: 'btn primary block', onclick: () => (ids.length ? go(`/view?play=1&kind=${kind}`) : toast(`${label}をついかしてね`)) }, icon('play'), 'はじめから表示する')),
   );
   return root;
 }

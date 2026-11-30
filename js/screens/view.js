@@ -19,11 +19,13 @@ export function sameCoord(coord, friend) {
 export default async function view(ctx) {
   const settings = await getSettings();
   const play = ctx.query.play === '1';
+  // プレイリストは種類ごと（?kind=coord / chance / friend）。kind が無い古いリンクはコーデ
+  const plKind = KIND[ctx.query.kind] ? ctx.query.kind : 'coord';
   let items;
   const allItems = await db.all('items');
   if (play) {
     const map = new Map(allItems.map((it) => [it.id, it]));
-    items = (await getPlaylist()).map((id) => map.get(id)).filter(Boolean);
+    items = (await getPlaylist(plKind)).map((id) => map.get(id)).filter(Boolean);
   } else {
     const it = await db.get('items', ctx.query.item);
     items = it ? [it] : [];
@@ -104,7 +106,7 @@ export default async function view(ctx) {
     const rec = qrs[qi];
     const nxt = steps[idx + 1];
     let nextLabel = 'おわり';
-    if (nxt) nextLabel = nxt.it === it ? `つぎ：${partLabel(nxt.it.qrs[nxt.qi].part)}` : 'つぎのコーデ';
+    if (nxt) nextLabel = nxt.it === it ? `つぎ：${partLabel(nxt.it.qrs[nxt.qi].part)}` : `つぎの${KIND[nxt.it.kind] || ''}`;
 
     const card = h('div', { class: 'qr-card' },
       qrSvg(rec, { label: `${it.name || ''} ${partLabel(rec.part)} のQRコード` }),
@@ -114,7 +116,7 @@ export default async function view(ctx) {
     fill(root, 
       header({
         backIcon: 'close',
-        sub: play ? `プレイリスト ${ii + 1} / ${items.length}` : KIND[it.kind],
+        sub: play ? `${KIND[plKind]}プレイリスト ${ii + 1} / ${items.length}` : KIND[it.kind],
         title: it.kind === 'friend' && it.friendName ? it.friendName : it.name || '（なまえなし）',
         titleFree: it.nameSource !== 'catalog' || it.kind === 'friend',
       }),

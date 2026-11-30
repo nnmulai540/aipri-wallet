@@ -1,7 +1,7 @@
 // パソコン ⇔ iPhone の同期。自分の「非公開」GitHub リポジトリに data.json を1つ置き、両方の端末から読み書きする。
 // QRはカードそのもの（読めば誰でも使える）なので、公開リポジトリには絶対に置かないこと。
 // トークンはその端末の IndexedDB（kv 'sync'）にだけ保存し、バックアップにも入れない。
-import { db, exportBackup, getDeleted, setDeleted, getPlaylist, setPlaylist, rememberFriendName, textToBlobs } from './db.js';
+import { db, exportBackup, getDeleted, setDeleted, removeFromPlaylists, rememberFriendName, textToBlobs } from './db.js';
 
 const FILE = 'data.json';
 export const DEFAULT_REPO = 'nnmulai540/aipri-wallet-data';
@@ -84,14 +84,14 @@ async function mergeIn(data) {
     if (!cur || (s.updatedAt || 0) > (cur.updatedAt || 0)) { await db.put('saves', s); stat.updated++; }
   }
   // プレイリストは端末ごと（その日の並び）なので同期しない。消えたコーデだけ外す
-  if (gone.size) await setPlaylist((await getPlaylist()).filter((id) => !gone.has(id)));
+  if (gone.size) await removeFromPlaylists(gone);
   for (const n of [...(data.friendNames || [])].reverse()) await rememberFriendName(n);
   return stat;
 }
 
 // 送る中身。設定（一覧の見た目など）とプレイリストは端末ごとなので送らない
 async function payload() {
-  const { settings, exportedAt, playlist, ...rest } = await exportBackup();
+  const { settings, exportedAt, playlists, ...rest } = await exportBackup();
   return { ...rest, deleted: await getDeleted() };
 }
 const sameData = (a, b) => {
