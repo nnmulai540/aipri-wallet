@@ -1,9 +1,11 @@
 // ② QR表示：コーデ1件、またはプレイリストを順番に。スワイプ／まえ・つぎ で切り替え
+//   「まとめて」（ふだん）：1画面に1コーデ。上に画像と名前、その下にパーツのQRをぜんぶならべる
+//   「1こずつ」：QRを1つずつ大きく出す（前からの表示）
 //   チャンスコード（⑦）：「ゲットした部位」をタップで記録
 //   フレンド（⑨）：なまえ・写真・QR・コーデ名。おそろいのコーデ／フレンドへ行き来できる
-import { db, getPlaylist, getSettings } from '../db.js';
+import { db, getPlaylist, getSettings, setSettings } from '../db.js';
 import { qrSvg, partLabel } from '../qr.js';
-import { h, fill, icon, go, back, header, keepAwake, thumb, photoBox, toast, KIND } from '../ui.js';
+import { h, fill, icon, go, back, header, keepAwake, thumb, photoBox, toast, nameClass, KIND } from '../ui.js';
 import { openPicker } from './picker.js';
 
 // チャンスコードでもらえる部位（ゲーム内で3部位に変換されるので、トップス・ボトムスは使わない）
@@ -40,6 +42,10 @@ export default async function view(ctx) {
   let idx = 0;
   if (ctx.query.i) idx = Math.max(0, steps.findIndex((s) => s.ii === Number(ctx.query.i)));
   if (ctx.query.q) idx = Math.max(0, steps.findIndex((s) => s.qi === Number(ctx.query.q)));
+  // まとめて表示はコーデとチャンスだけ（フレンドはいつもの画面）。QRの番号を指定して開いたときは1こずつ
+  let layout = ctx.query.q ? 'one' : settings.qrLayout;
+  const canGroup = items.some((it) => it.kind === 'coord' || it.kind === 'chance');
+  let sel = -1; // まとめて表示で、タップして枠を光らせているQR
 
   if (settings.keepAwake) keepAwake(true);
   ctx.onLeave = () => keepAwake(false);
@@ -99,9 +105,66 @@ export default async function view(ctx) {
     );
   }
 
+  // 「まとめて」と「1こずつ」の切りかえ。いま見ているコーデのまま切りかえて、次からもその表示にする
+  function layoutToggle() {
+    if (!canGroup) return null;
+    const next = layout === 'group' ? 'one' : 'group';
+    return h('button', { class: 'chip', onclick: async () => {
+      const ii = steps[idx].ii;
+      layout = next;
+      idx = steps.findIndex((s) => s.ii === ii);
+      sel = -1;
+      await setSettings({ qrLayout: next });
+      draw();
+    } }, next === 'one' ? '1こずつ' : 'まとめて');
+  }
+
+  // まとめて表示：1コーデ1画面
+  function drawGroup() {
+    const { it, ii } = steps[idx];
+    const qrs = it.qrs || [];
+    const nxt = items[ii + 1];
+    const grid = h('div', { class: 'qr-grid' + (qrs.length === 1 ? ' one' : '') }, qrs.map((rec, k) =>
+      h('button', {
+        class: 'qr-tile' + (k === sel ? ' on' : ''), 'aria-pressed': String(k === sel),
+        onclick: () => { sel = sel === k ? -1 : k; drawGroup(); },
+      },
+      qrSvg(rec, { label: `${it.name || ''} ${partLabel(rec.part)} のQRコード` }),
+      h('span', { class: 'cap' }, it.kind === 'chance' ? 'チャンスコード' : partLabel(rec.part)))));
+    swipe(grid, () => moveItem(1), () => moveItem(-1));
+    fill(root,
+      header({
+        backIcon: 'close',
+        sub: play ? `${KIND[plKind]}プレイリスト` : null,
+        title: play ? `${ii + 1} / ${items.length}` : KIND[it.kind] || '',
+        right: [layoutToggle()],
+      }),
+      h('div', { class: 'card coord-head' },
+        it.catalogId || it.image ? thumb(it, ii, { noImgText: false }) : null,
+        h('span', { class: 'name ' + nameClass(it) }, it.name || '（なまえなし）')),
+      grid,
+      h('div', { class: 'nav-btns' },
+        h('button', { class: 'btn outline', disabled: ii === 0, onclick: () => moveItem(-1) }, icon('back'), 'まえ'),
+        h('button', { class: 'btn primary', onclick: () => (nxt ? moveItem(1) : back()) }, nxt ? `つぎの${KIND[nxt.kind] || ''}` : 'おわり', nxt ? icon('next') : null)),
+      it.kind === 'chance' ? chanceParts(it) : null,
+      it.kind === 'coord' ? matchFriends(it) : null,
+      settings.brightHint
+        ? h('div', { class: 'note' }, icon('sun'), h('span', {}, '画面の明るさを最大にしてね', settings.keepAwake ? h('br') : null, settings.keepAwake ? 'この画面のあいだはスリープしません' : null))
+        : null,
+    );
+  }
+  function moveItem(d) {
+    const ii = steps[idx].ii + d;
+    if (ii < 0 || ii >= items.length) return;
+    idx = steps.findIndex((s) => s.ii === ii);
+    sel = -1;
+    draw();
+  }
+
   function draw() {
     const { it, ii, qi } = steps[idx];
     if (it.kind === 'friend' && !play) { drawFriend(it); return; }
+    if (layout === 'group' && it.kind !== 'friend') { drawGroup(); return; }
     const qrs = it.qrs || [];
     const rec = qrs[qi];
     const nxt = steps[idx + 1];
@@ -119,6 +182,7 @@ export default async function view(ctx) {
         sub: play ? `${KIND[plKind]}プレイリスト ${ii + 1} / ${items.length}` : KIND[it.kind],
         title: it.kind === 'friend' && it.friendName ? it.friendName : it.name || '（なまえなし）',
         titleFree: it.nameSource !== 'catalog' || it.kind === 'friend',
+        right: it.kind === 'friend' ? [] : [layoutToggle()],
       }),
       qrs.length > 1
         ? h('div', { class: 'part-tabs' }, qrs.map((x, k) =>

@@ -62,7 +62,8 @@ async function detachBlobs(it) {
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
 // ---- 設定 ----
-const DEFAULT_SETTINGS = { libraryView: 'grid', brightHint: true, keepAwake: true };
+// qrLayout: QR表示を コーデごとにまとめて（group）か、1こずつ（one）か
+const DEFAULT_SETTINGS = { libraryView: 'grid', brightHint: true, keepAwake: true, qrLayout: 'group' };
 export async function getSettings() {
   return { ...DEFAULT_SETTINGS, ...((await db.get('kv', 'settings')) || {}) };
 }

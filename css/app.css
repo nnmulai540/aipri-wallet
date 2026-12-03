@@ -243,6 +243,18 @@ a { color: var(--main); }
 .coord-row { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 14px; }
 .coord-row .val { flex: 1; min-width: 0; font-size: 17px; color: var(--main); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .qr-coord .thumb { width: 66px; height: 88px; border-radius: 12px; }
+/* まとめて表示：上にコーデの画像と名前、その下にパーツのQRを2列で */
+.coord-head { display: flex; align-items: center; gap: 14px; padding: 10px 14px 10px 10px; }
+.coord-head .thumb { flex: none; width: 72px; height: 96px; border-radius: 14px; }
+.coord-head .name { flex: 1; font-size: 21px; line-height: 1.3; font-weight: 700; color: var(--main); }
+.qr-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; touch-action: pan-y; }
+.qr-grid.one { grid-template-columns: minmax(0, 1fr); }
+.qr-tile { background: #FFFFFF; border: 3px solid #FFFFFF; border-radius: 22px; padding: 10px 8px 8px; display: flex; flex-direction: column; align-items: center; gap: 4px; color: var(--text); }
+.qr-tile.on { border-color: var(--main); }
+.qr-tile svg.qr { width: 100%; height: auto; display: block; }
+.qr-grid.one .qr-tile { padding: 20px; }
+.qr-grid.one .qr-tile svg.qr { max-width: 420px; }
+.qr-tile .cap { font-size: 15px; font-weight: 700; }
 
 /* ---- 登録 ---- */
 .two-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
