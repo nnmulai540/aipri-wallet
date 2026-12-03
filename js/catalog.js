@@ -14,7 +14,7 @@ const PRIMAGI_PAGES = {
   '3P01': 'スタジオ第9章', '3P02': 'スタジオ第10章',
 };
 const primagiOf = (page) => (typeof page === 'string' && page.startsWith('pm-') ? page.slice(3) : null);
-const CARD_PAGES = { special: 'スペシャル', gumi: 'グミ', millefeui: 'ミルフィー', spcardpack: 'SPカードパック', hspecial: 'ひみつスペシャル', hgumi: 'ひみつグミ', memorial: 'メモリアル' };
+const CARD_PAGES = { special: 'スペシャル', gumi: 'グミ', millefeui: 'ミルフィー', spcardpack: 'SPカードパック', hspecial: 'ひみつスペシャル', hgumi: 'ひみつグミ', memorial: 'メモリアル', extra: 'じぶんで追加' };
 
 function splitPage(key) {
   const m = /^([a-z]*)(\d+)$/.exec(key || '');
